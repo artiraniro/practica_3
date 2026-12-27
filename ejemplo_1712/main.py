@@ -1,106 +1,134 @@
-from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
+from fastapi import FastAPI, Depends, HTTPException
+from sqlmodel import Session, select
 
-app = FastAPI(
-    title="Mi primera API",
-    description="API sencilla de gestión de usuarios",
-    version="1.0.0"
-)
+from models import Usuario, UsuarioCreate, UsuarioRead, UsuarioUpdate
+from session import create_db_and_tables, get_session
 
-# Modelo de datos
-class Usuario(BaseModel):
-    nombre: str
-    correo: str
-    edad: int
-
-class UsuarioUpdate(BaseModel):
-    nombre: str | None = None
-    correo: str | None = None
-    edad: int | None = None
-
-# Base de datos temporal
-usuarios = []
-contador = 1
+app = FastAPI()
 
 
-# Endpoint principal
-@app.get("/")
-def inicio():
-    return {"mensaje": "Bienvenido a mi API FastAPI"}
+@app.on_event("startup")
+def on_startup():
+    create_db_and_tables()
 
 
-# Registrar usuario
-@app.post("/usuarios")
-def crear_usuario(usuario: Usuario):
-    global contador
+# POST - Registrar usuario
+@app.post("/usuarios", response_model=UsuarioRead)
+def crear_usuario(
+    datos: UsuarioCreate,
+    session: Session = Depends(get_session)
+):
+    usuario = Usuario.model_validate(datos)
 
-    nuevo_usuario = {
-        "id": contador,
-        "nombre": usuario.nombre,
-        "correo": usuario.correo,
-        "edad": usuario.edad
-    }
+    session.add(usuario)
+    session.commit()
+    session.refresh(usuario)
 
-    usuarios.append(nuevo_usuario)
-    contador += 1
-
-    return nuevo_usuario
+    return usuario
 
 
-# Listar usuarios
-@app.get("/usuarios")
-def listar_usuarios():
+# GET - Listar usuarios
+@app.get("/usuarios", response_model=list[UsuarioRead])
+def listar_usuarios(
+    session: Session = Depends(get_session)
+):
+    usuarios = session.exec(select(Usuario)).all()
+
     return usuarios
 
 
-# Buscar usuario por ID
-@app.get("/usuarios/{id}")
-def buscar_usuario(id: int):
-    for usuario in usuarios:
-        if usuario["id"] == id:
-            return usuario
+# GET - Buscar usuario por ID
+@app.get("/usuarios/{id}", response_model=UsuarioRead)
+def obtener_usuario(
+    id: int,
+    session: Session = Depends(get_session)
+):
+    usuario = session.get(Usuario, id)
 
-    raise HTTPException(
-        status_code=404,
-        detail="Usuario no encontrado"
-    )
+    if not usuario:
+        raise HTTPException(
+            status_code=404,
+            detail="Usuario no encontrado"
+        )
+
+    return usuario
 
 
-# Actualizar usuario
-@app.put("/usuarios/{id}")
-def actualizar_usuario(id: int, datos: Usuario):
-    for usuario in usuarios:
-        if usuario["id"] == id:
-            usuario.update(datos.model_dump())
-            return usuario
+# PUT - Actualizar usuario completamente
+@app.put("/usuarios/{id}", response_model=UsuarioRead)
+def actualizar_usuario(
+    id: int,
+    datos: UsuarioCreate,
+    session: Session = Depends(get_session)
+):
+    usuario = session.get(Usuario, id)
 
-    raise HTTPException(
-        status_code=404,
-        detail="Usuario no encontrado"
-    )
+    if not usuario:
+        raise HTTPException(
+            status_code=404,
+            detail="Usuario no encontrado"
+        )
 
-# Actualizar usuario parcialmente
-@app.patch("/usuarios/{id}")
-def actualizar_usuario_parcial(id: int, datos: UsuarioUpdate):
-    for usuario in usuarios:
-        if usuario["id"] == id:
-            usuario.update(datos.model_dump(exclude_unset=True))
-            return usuario
+    usuario_data = datos.model_dump()
 
-    raise HTTPException(
-        status_code=404,
-        detail="Usuario no encontrado"
-    )
+    for key, value in usuario_data.items():
+        setattr(usuario, key, value)
 
-# Eliminar usuario
+    session.add(usuario)
+    session.commit()
+    session.refresh(usuario)
+
+    return usuario
+
+
+# PATCH - Actualizar usuario parcialmente
+@app.patch("/usuarios/{id}", response_model=UsuarioRead)
+def actualizar_usuario_parcial(
+    id: int,
+    datos: UsuarioUpdate,
+    session: Session = Depends(get_session)
+):
+    usuario = session.get(Usuario, id)
+
+    if not usuario:
+        raise HTTPException(
+            status_code=404,
+            detail="Usuario no encontrado"
+        )
+
+    usuario_data = datos.model_dump(exclude_unset=True)
+
+    if any(value is None for value in usuario_data.values()):
+        raise HTTPException(
+            status_code=422,
+            detail="Los campos no pueden ser nulos"
+        )
+
+    for key, value in usuario_data.items():
+        setattr(usuario, key, value)
+
+    session.add(usuario)
+    session.commit()
+    session.refresh(usuario)
+
+    return usuario
+
+
+# DELETE - Eliminar usuario
 @app.delete("/usuarios/{id}")
-def eliminar_usuario(id: int):
-    for usuario in usuarios:
-        if usuario["id"] == id:
-            usuarios.remove(usuario)
-            return {"mensaje": "Usuario eliminado correctamente"}
+def eliminar_usuario(
+    id: int,
+    session: Session = Depends(get_session)
+):
+    usuario = session.get(Usuario, id)
 
-    raise HTTPException(
-        status_code=404,
-        detail="Usuario no encontrado"
-    )
+    if not usuario:
+        raise HTTPException(
+            status_code=404,
+            detail="Usuario no encontrado"
+        )
+
+    session.delete(usuario)
+    session.commit()
+
+    return {"mensaje": "Usuario eliminado correctamente"}
