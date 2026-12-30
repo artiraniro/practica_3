@@ -77,3 +77,19 @@ def eliminar_usuario(id: int, session: Session = Depends(get_session)):
     session.delete(usuario)
     session.commit()
     return {"mensaje": "Usuario eliminado correctamente"}
+
+@app.put("/students/{student_id}", response_model=StudentRead, summary="Actualizar estudiante completo")
+def replace_student(student_id: int, datos: StudentCreate, session: Session = Depends(get_session)):
+    student = session.get(Student, student_id)
+    if student is not None:
+        student.sqlmodel_update(datos.model_dump())
+        try:
+            session.commit()
+        except IntegrityError as error:
+            session.rollback()
+            raise HTTPException(status_code=409, detail="El correo ya está registrado") from error
+        session.refresh(student)
+        return student
+
+    raise HTTPException(status_code=404, detail="Estudiante no encontrado")
+
