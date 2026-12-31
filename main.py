@@ -11,7 +11,7 @@ app = FastAPI(
     version="1.0.0",
 )
 
-
+#
 @app.on_event("startup")
 def on_startup():
     create_db_and_tables()
