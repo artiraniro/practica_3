@@ -78,6 +78,8 @@ def eliminar_usuario(id: int, session: Session = Depends(get_session)):
     session.commit()
     return {"mensaje": "Usuario eliminado correctamente"}
 
+#Modificado por Luis
+
 @app.put("/students/{student_id}", response_model=StudentRead, summary="Actualizar estudiante completo")
 def replace_student(student_id: int, datos: StudentCreate, session: Session = Depends(get_session)):
     student = session.get(Student, student_id)
